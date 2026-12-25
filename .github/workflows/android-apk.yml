@@ -1,0 +1,43 @@
+# Build APK để cài thử và đăng lên mục Releases.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write # cần để tạo release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      # Sinh thư mục android/ từ app.json (không lưu trong repo)
+      - run: npx expo prebuild --platform android --no-install
+      # Chỉ build cho CPU ARM (điện thoại thật) để file nhỏ và build nhanh hơn
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        working-directory: android
+      - name: Đăng APK lên Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk nha-cua-toi.apk
+          gh release create "test-${{ github.run_number }}-${{ github.run_attempt }}" nha-cua-toi.apk \
+            --target "$GITHUB_SHA" \
+            --title "Bản thử #${{ github.run_number }}" \
+            --notes "APK để cài thử (ký bằng khóa debug). Commit $GITHUB_SHA"
